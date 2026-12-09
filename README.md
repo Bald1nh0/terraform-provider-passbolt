@@ -66,6 +66,7 @@ provider "passbolt" {
 - [`passbolt_group`](./docs/data-sources/group.md)
 - [`passbolt_folders`](./docs/data-sources/folders.md)
 - [`passbolt_password`](./docs/data-sources/password.md)
+- [`passbolt_passwords`](./docs/data-sources/passwords.md)
 
 ## Common use cases
 
@@ -410,6 +411,20 @@ output "db_admin_password" {
   value     = data.passbolt_password.db_admin.password
 }
 ```
+
+## Data Source: passbolt_passwords
+
+List accessible Passbolt entries by ID, name, and parent folder ID. Set `folder_id` to select entries directly inside a folder. Entries at the root have an empty `folder_parent_id`.
+
+```hcl
+data "passbolt_passwords" "all" {}
+
+output "passbolt_entry_ids" {
+  value = [for entry in data.passbolt_passwords.all.passwords : entry.id]
+}
+```
+
+The data source reads v4 names and decrypts v5 names using the authenticated user's metadata keys. When a key is unavailable, the entry's name is `null` and Terraform reports a warning. Pass a listed ID to `data.passbolt_password` to retrieve an individual secret value.
 
 ## Development
 

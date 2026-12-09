@@ -152,6 +152,7 @@ func (p *passboltProvider) DataSources(_ context.Context) []func() datasource.Da
 	return []func() datasource.DataSource{
 		NewFoldersDataSource,
 		NewPasswordDataSource,
+		NewPasswordsDataSource,
 		NewUserDataSource,
 		NewGroupDataSource,
 	}

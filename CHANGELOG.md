@@ -6,6 +6,7 @@
 
 - Added direct user grants to `passbolt_folder_permission` via `username` and import support via `user:folder_id:username`.
 - Folder grants to users deleted outside Terraform are removed from state on refresh.
+- Added `passbolt_passwords` to list accessible entry IDs, names, and parent folder IDs with an optional folder filter.
 
 ## v1.11.0 — 2026-06-30
 
