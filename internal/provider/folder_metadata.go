@@ -48,12 +48,8 @@ type metadataUpgradeRequest struct {
 	ModifiedBy      string              `json:"modified_by"`
 }
 
-func getPassboltFolders(
-	ctx context.Context,
-	client *tools.PassboltClient,
-	opts *api.GetFoldersOptions,
-) ([]api.Folder, error) {
-	msg, err := client.Client.DoCustomRequestV5(ctx, "GET", "/folders.json", nil, opts)
+func getPassboltFolders(ctx context.Context, client *tools.PassboltClient) ([]api.Folder, error) {
+	msg, err := client.Client.DoCustomRequestV5(ctx, "GET", "/folders.json", nil, nil)
 	if err != nil {
 		return nil, err
 	}

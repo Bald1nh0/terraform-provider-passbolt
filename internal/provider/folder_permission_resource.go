@@ -5,14 +5,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 
 	"terraform-provider-passbolt/tools"
 
+	"github.com/hashicorp/terraform-plugin-framework-validators/resourcevalidator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
-
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/passbolt/go-passbolt/api"
 	"github.com/passbolt/go-passbolt/helper"
@@ -20,10 +25,13 @@ import (
 
 // Ensure implementation
 var (
-	_ resource.Resource                = &folderPermissionResource{}
-	_ resource.ResourceWithConfigure   = &folderPermissionResource{}
-	_ resource.ResourceWithImportState = &folderPermissionResource{}
+	_ resource.Resource                     = &folderPermissionResource{}
+	_ resource.ResourceWithConfigure        = &folderPermissionResource{}
+	_ resource.ResourceWithConfigValidators = &folderPermissionResource{}
+	_ resource.ResourceWithImportState      = &folderPermissionResource{}
 )
+
+const folderPermissionUserIDPrefix = "user:"
 
 // NewFolderPermissionResource returns a Terraform resource for managing Passbolt folder permissions.
 func NewFolderPermissionResource() resource.Resource {
@@ -38,7 +46,13 @@ type folderPermissionModel struct {
 	ID         types.String `tfsdk:"id"`
 	FolderID   types.String `tfsdk:"folder_id"`
 	GroupName  types.String `tfsdk:"group_name"`
+	Username   types.String `tfsdk:"username"`
 	Permission types.String `tfsdk:"permission"` // "read", "update", "delete", "owner"
+}
+
+type folderPermissionTarget struct {
+	aro string
+	id  string
 }
 
 // Configure configures the folder permission resource.
@@ -61,26 +75,31 @@ func (r *folderPermissionResource) Configure(
 	r.client = client
 }
 
-// ImportState
 func (r *folderPermissionResource) ImportState(
 	ctx context.Context,
 	req resource.ImportStateRequest,
 	resp *resource.ImportStateResponse,
 ) {
-	parts := strings.SplitN(req.ID, ":", 2)
-	if len(parts) != 2 {
+	value, isUser := strings.CutPrefix(req.ID, folderPermissionUserIDPrefix)
+	folderID, name, ok := strings.Cut(value, ":")
+	if !ok || folderID == "" || name == "" {
 		resp.Diagnostics.AddError("Invalid import ID format",
-			"Expected format: <folder_id>:<group_name>")
+			"Expected <folder_id>:<group_name> or user:<folder_id>:<username>.")
 
 		return
 	}
 
-	folderID := parts[0]
-	groupName := parts[1]
+	state := folderPermissionModel{
+		ID:       types.StringValue(req.ID),
+		FolderID: types.StringValue(folderID),
+	}
+	if isUser {
+		state.Username = types.StringValue(name)
+	} else {
+		state.GroupName = types.StringValue(name)
+	}
 
-	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), req.ID)...)
-	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("folder_id"), folderID)...)
-	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("group_name"), groupName)...)
+	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
 // Metadata for resource
@@ -92,6 +111,12 @@ func (r *folderPermissionResource) Metadata(
 	resp.TypeName = req.ProviderTypeName + "_folder_permission"
 }
 
+func (r *folderPermissionResource) ConfigValidators(_ context.Context) []resource.ConfigValidator {
+	return []resource.ConfigValidator{
+		resourcevalidator.ExactlyOneOf(path.MatchRoot("group_name"), path.MatchRoot("username")),
+	}
+}
+
 // Schema
 func (r *folderPermissionResource) Schema(
 	_ context.Context,
@@ -99,22 +124,34 @@ func (r *folderPermissionResource) Schema(
 	resp *resource.SchemaResponse,
 ) {
 	resp.Schema = schema.Schema{
-		Description: "Grants a Passbolt group permission to access a specific folder. " +
-			"This resource allows sharing a folder with a group with a defined level of access. " +
-			"To revoke access, simply remove the resource from your configuration.",
+		Description: "Grants a Passbolt group or user permission to access a specific folder. " +
+			"To revoke the grant, remove this resource from your configuration.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed: true,
-				Description: "Internal resource ID, always in the format `folder_id:group_name`. " +
-					"Used to uniquely track the sharing link between a folder and a group.",
+				Description: "Internal resource ID in the format `folder_id:group_name` for groups or " +
+					"`user:folder_id:username` for users.",
 			},
 			"folder_id": schema.StringAttribute{
 				Required:    true,
 				Description: "The UUID of the Passbolt folder to be shared. This folder must already exist.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.RequiresReplace(),
+				},
 			},
 			"group_name": schema.StringAttribute{
-				Required:    true,
-				Description: "The name of the Passbolt group to grant access to. The group must already exist.",
+				Optional: true,
+				Description: "The name of an existing Passbolt group to grant access to. " +
+					"Exactly one of `group_name` or `username` must be set.",
+				Validators:    []validator.String{stringvalidator.LengthAtLeast(1)},
+				PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()},
+			},
+			"username": schema.StringAttribute{
+				Optional: true,
+				Description: "The exact username/email address of an active Passbolt user to grant access to. " +
+					"Exactly one of `group_name` or `username` must be set.",
+				Validators:    []validator.String{stringvalidator.LengthAtLeast(1)},
+				PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()},
 			},
 			"permission": schema.StringAttribute{
 				Required: true,
@@ -135,46 +172,20 @@ func (r *folderPermissionResource) Create(
 	resp *resource.CreateResponse,
 ) {
 	var plan folderPermissionModel
-	diags := req.Plan.Get(ctx, &plan)
-	resp.Diagnostics.Append(diags...)
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
 
-	groupID, err := getgroupIDByName(ctx, r.client, plan.GroupName.ValueString())
-	if err != nil {
-		resp.Diagnostics.AddError("Group Not Found", err.Error())
+	if err := r.applyPermission(ctx, &plan); err != nil {
+		resp.Diagnostics.AddError("Cannot share folder", err.Error())
 
 		return
 	}
 
-	permInt, err := permissionStringToInt(plan.Permission.ValueString())
-	if err != nil {
-		resp.Diagnostics.AddError("Permission Mapping Error", err.Error())
-
-		return
-	}
-
-	err = helper.ShareFolderWithUsersAndGroups(
-		ctx,
-		r.client.Client,
-		plan.FolderID.ValueString(),
-		nil,
-		[]string{groupID},
-		permInt,
-	)
-	if err != nil {
-		resp.Diagnostics.AddError("Cannot share folder (helper)", err.Error())
-
-		return
-	}
-
-	plan.ID = types.StringValue(fmt.Sprintf("%s:%s", plan.FolderID.ValueString(), plan.GroupName.ValueString()))
-	diags = resp.State.Set(ctx, plan)
-	resp.Diagnostics.Append(diags...)
+	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
-// Read - return state
 func (r *folderPermissionResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
 	var state folderPermissionModel
 	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
@@ -182,48 +193,199 @@ func (r *folderPermissionResource) Read(ctx context.Context, req resource.ReadRe
 		return
 	}
 
-	groupID, err := getgroupIDByName(ctx, r.client, state.GroupName.ValueString())
+	permissions, err := r.getFolderPermissions(ctx, state.FolderID.ValueString())
 	if err != nil {
-		resp.Diagnostics.AddError("Error resolving group ID", err.Error())
-
-		return
-	}
-
-	folders, err := getPassboltFolders(ctx, r.client, &api.GetFoldersOptions{
-		ContainPermissions: true,
-	})
-	if err != nil {
-		resp.Diagnostics.AddError("Error fetching folders", err.Error())
-
-		return
-	}
-
-	for _, folder := range folders {
-		if folder.ID != state.FolderID.ValueString() {
-			continue
-		}
-
-		var latestPermType *int
-
-		for _, perm := range folder.Permissions {
-			if perm.ARO == "Group" && perm.AROForeignKey == groupID {
-				latestPermType = &perm.Type
-
-				break
-			}
-		}
-
-		if latestPermType != nil {
-			state.Permission = types.StringValue(permissionIntToString(*latestPermType))
-			resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
-		} else {
+		if isFolderPermissionNotFound(err) {
 			resp.State.RemoveResource(ctx)
+		} else {
+			resp.Diagnostics.AddError("Cannot read folder permission", err.Error())
 		}
 
 		return
 	}
 
-	resp.State.RemoveResource(ctx)
+	target, err := r.resolveTarget(ctx, state, true)
+	if err != nil {
+		if isPassboltUserNotFound(err) {
+			resp.State.RemoveResource(ctx)
+		} else {
+			resp.Diagnostics.AddError("Cannot resolve folder permission target", err.Error())
+		}
+
+		return
+	}
+
+	permission := findFolderPermission(permissions, target)
+	if permission == nil {
+		resp.State.RemoveResource(ctx)
+
+		return
+	}
+
+	state.Permission = types.StringValue(permissionIntToString(permission.Type))
+	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
+}
+
+func (r *folderPermissionResource) Update(
+	ctx context.Context,
+	req resource.UpdateRequest,
+	resp *resource.UpdateResponse,
+) {
+	var plan folderPermissionModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	if err := r.applyPermission(ctx, &plan); err != nil {
+		resp.Diagnostics.AddError("Cannot update folder permission", err.Error())
+
+		return
+	}
+
+	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+}
+
+// Delete (revoke sharing)
+func (r *folderPermissionResource) Delete(
+	ctx context.Context,
+	req resource.DeleteRequest,
+	resp *resource.DeleteResponse,
+) {
+	var state folderPermissionModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	folderID := state.FolderID.ValueString()
+	permissions, err := r.getFolderPermissions(ctx, folderID)
+	if err != nil {
+		if !isFolderPermissionNotFound(err) {
+			resp.Diagnostics.AddError("Cannot read folder permission", err.Error())
+		}
+
+		return
+	}
+
+	target, err := r.resolveTarget(ctx, state, true)
+	if err != nil {
+		if !isPassboltUserNotFound(err) {
+			resp.Diagnostics.AddError("Cannot resolve folder permission target", err.Error())
+		}
+
+		return
+	}
+
+	if err := r.changePermission(ctx, folderID, permissions, target, -1); err != nil && !isFolderPermissionNotFound(err) {
+		resp.Diagnostics.AddError("Cannot revoke folder permission", err.Error())
+	}
+}
+
+func (r *folderPermissionResource) applyPermission(ctx context.Context, plan *folderPermissionModel) error {
+	permissionType, err := permissionStringToInt(plan.Permission.ValueString())
+	if err != nil {
+		return err
+	}
+
+	target, err := r.resolveTarget(ctx, *plan, permissionType == -1)
+	if err != nil {
+		return fmt.Errorf("resolving folder permission target: %w", err)
+	}
+
+	folderID := plan.FolderID.ValueString()
+	permissions, err := r.getFolderPermissions(ctx, folderID)
+	if err != nil {
+		return err
+	}
+
+	if err := r.changePermission(ctx, folderID, permissions, target, permissionType); err != nil {
+		return err
+	}
+
+	if username := plan.Username.ValueString(); username != "" {
+		plan.ID = types.StringValue(folderPermissionUserIDPrefix + folderID + ":" + username)
+	} else {
+		plan.ID = types.StringValue(folderID + ":" + plan.GroupName.ValueString())
+	}
+
+	return nil
+}
+
+func (r *folderPermissionResource) resolveTarget(
+	ctx context.Context,
+	model folderPermissionModel,
+	includeInactive bool,
+) (folderPermissionTarget, error) {
+	groupName, username := model.GroupName.ValueString(), model.Username.ValueString()
+	if (groupName == "") == (username == "") {
+		return folderPermissionTarget{}, errors.New("exactly one of group_name or username must be set")
+	}
+
+	if groupName != "" {
+		groupID, err := getgroupIDByName(ctx, r.client, groupName)
+
+		return folderPermissionTarget{aro: "Group", id: groupID}, err
+	}
+
+	user, err := getUserByUsername(ctx, r.client, username, includeInactive)
+	if err != nil {
+		return folderPermissionTarget{}, err
+	}
+
+	return folderPermissionTarget{aro: "User", id: user.ID}, nil
+}
+
+func (r *folderPermissionResource) getFolderPermissions(
+	ctx context.Context,
+	folderID string,
+) ([]api.Permission, error) {
+	folder, err := r.client.Client.GetFolder(ctx, folderID, &api.GetFolderOptions{ContainPermissions: true})
+	if err != nil {
+		return nil, fmt.Errorf("getting folder permissions: %w", err)
+	}
+
+	return folder.Permissions, nil
+}
+
+func (r *folderPermissionResource) changePermission(
+	ctx context.Context,
+	folderID string,
+	permissions []api.Permission,
+	target folderPermissionTarget,
+	permissionType int,
+) error {
+	current := findFolderPermission(permissions, target)
+	if (current == nil && permissionType == -1) || (current != nil && current.Type == permissionType) {
+		return nil
+	}
+
+	changes, err := helper.GeneratePermissionChanges(permissions, []helper.ShareOperation{{
+		Type:  permissionType,
+		ARO:   target.aro,
+		AROID: target.id,
+	}})
+	if err != nil {
+		return fmt.Errorf("generating folder permission changes: %w", err)
+	}
+
+	return r.client.Client.ShareFolder(ctx, folderID, changes)
+}
+
+func findFolderPermission(permissions []api.Permission, target folderPermissionTarget) *api.Permission {
+	for i := range permissions {
+		if permissions[i].ARO == target.aro && permissions[i].AROForeignKey == target.id {
+			return &permissions[i]
+		}
+	}
+
+	return nil
+}
+
+func isFolderPermissionNotFound(err error) bool {
+	var apiErr *api.APIError
+
+	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound
 }
 
 func permissionIntToString(perm int) string {
@@ -238,81 +400,6 @@ func permissionIntToString(perm int) string {
 		return "delete"
 	default:
 		return "unknown"
-	}
-}
-
-func (r *folderPermissionResource) Update(
-	ctx context.Context,
-	req resource.UpdateRequest,
-	resp *resource.UpdateResponse,
-) {
-	var plan folderPermissionModel
-	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
-
-	groupID, err := getgroupIDByName(ctx, r.client, plan.GroupName.ValueString())
-	if err != nil {
-		resp.Diagnostics.AddError("Group Not Found", err.Error())
-
-		return
-	}
-
-	permInt, err := permissionStringToInt(plan.Permission.ValueString())
-	if err != nil {
-		resp.Diagnostics.AddError("Permission Mapping Error", err.Error())
-
-		return
-	}
-
-	err = helper.ShareFolderWithUsersAndGroups(
-		ctx,
-		r.client.Client,
-		plan.FolderID.ValueString(),
-		nil,
-		[]string{groupID},
-		permInt,
-	)
-	if err != nil {
-		resp.Diagnostics.AddError("Cannot update folder permission", err.Error())
-
-		return
-	}
-
-	plan.ID = types.StringValue(fmt.Sprintf("%s:%s", plan.FolderID.ValueString(), plan.GroupName.ValueString()))
-	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
-}
-
-// Delete (revoke sharing)
-func (r *folderPermissionResource) Delete(
-	ctx context.Context,
-	req resource.DeleteRequest,
-	resp *resource.DeleteResponse,
-) {
-	var state folderPermissionModel
-	diags := req.State.Get(ctx, &state)
-	resp.Diagnostics.Append(diags...)
-	if resp.Diagnostics.HasError() {
-		return
-	}
-
-	groupID, err := getgroupIDByName(ctx, r.client, state.GroupName.ValueString())
-	if err != nil {
-		resp.Diagnostics.AddError("Group Not Found In Delete", err.Error())
-
-		return
-	}
-	// ShareFolderWithUsersAndGroups with perm=-1 – remove all permissions
-	err = helper.ShareFolderWithUsersAndGroups(
-		ctx,
-		r.client.Client,
-		state.FolderID.ValueString(),
-		nil,
-		[]string{groupID},
-		-1,
-	)
-	if err != nil {
-		resp.Diagnostics.AddError("Failed to unshare folder", err.Error())
-
-		return
 	}
 }
 

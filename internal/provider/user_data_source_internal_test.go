@@ -181,7 +181,9 @@ func assertUserByUsername(
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if user == nil {
-		t.Fatal("expected user, got nil")
+		t.Error("expected user, got nil")
+
+		return
 	}
 	if user.ID != wantID {
 		t.Fatalf("expected user ID %q, got %q", wantID, user.ID)

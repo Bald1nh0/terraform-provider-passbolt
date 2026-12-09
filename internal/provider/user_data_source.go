@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -150,6 +151,18 @@ type userLookupResult struct {
 	sawInactive bool
 }
 
+type passboltUserNotFoundError string
+
+func (err passboltUserNotFoundError) Error() string {
+	return string(err)
+}
+
+func isPassboltUserNotFound(err error) bool {
+	var notFound passboltUserNotFoundError
+
+	return errors.As(err, &notFound)
+}
+
 func userByUsername(users []api.User, username string, includeInactive bool) (*api.User, error) {
 	result := findUserByUsername(users, username, includeInactive)
 	if result.active != nil {
@@ -196,7 +209,7 @@ func findUserByUsername(users []api.User, username string, includeInactive bool)
 
 func userLookupError(username string, includeInactive bool, result userLookupResult) error {
 	if result.sawDeleted {
-		return fmt.Errorf("user %s exists in Passbolt but is deleted", username)
+		return passboltUserNotFoundError(fmt.Sprintf("user %s exists in Passbolt but is deleted", username))
 	}
 
 	if result.sawInactive {
@@ -204,10 +217,10 @@ func userLookupError(username string, includeInactive bool, result userLookupRes
 	}
 
 	if includeInactive {
-		return fmt.Errorf("could not find non-deleted Passbolt user with username: %s", username)
+		return passboltUserNotFoundError(fmt.Sprintf("could not find non-deleted Passbolt user with username: %s", username))
 	}
 
-	return fmt.Errorf("could not find active Passbolt user with username: %s", username)
+	return passboltUserNotFoundError(fmt.Sprintf("could not find active Passbolt user with username: %s", username))
 }
 
 func userRoleName(user *api.User) string {

@@ -36,7 +36,7 @@ description: |-
 ~> `passbolt_folder` supports Passbolt v4 folder metadata and v5 encrypted folder metadata. New folders follow the Passbolt server's default folder metadata type unless `metadata_type` is set. Use `metadata_type = "v5"` to explicitly create or upgrade a managed folder to encrypted metadata.
 {{- end }}
 {{- if eq .Name "passbolt_folder_permission" }}
--> Remove the resource from your configuration to revoke the target group's access to the folder.
+-> Use `passbolt_password_permission` to manage access to existing passwords inside the folder.
 {{- end }}
 {{- if eq .Name "passbolt_password_permission" }}
 -> Remove the resource from your configuration to revoke the target group or user's access to the password.

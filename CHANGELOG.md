@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-09
+
+### ✨ Added
+
+- Added direct user grants to `passbolt_folder_permission` via `username` and import support via `user:folder_id:username`.
+- Folder grants to users deleted outside Terraform are removed from state on refresh.
+
 ## v1.11.0 — 2026-06-30
 
 ### ✨ Added
