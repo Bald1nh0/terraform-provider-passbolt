@@ -272,7 +272,7 @@ resource "passbolt_password_permission" "operator_read" {
 
 ## Resource: passbolt_folder_permission
 
-Share a Passbolt folder with a group, can be managed independently.
+Share a Passbolt folder with a group or an active user.
 
 ```hcl
 resource "passbolt_folder" "shared" {
@@ -284,10 +284,18 @@ resource "passbolt_folder_permission" "critical_devops" {
   group_name = "DevOps"
   permission = "update" # can be "read", "update", "owner"
 }
+
+resource "passbolt_folder_permission" "critical_operator" {
+  folder_id  = passbolt_folder.shared.id
+  username   = "operator@example.com"
+  permission = "read"
+}
 ```
 
-- **permission**: `"read"` = read-only, `"update"` = edit, `"owner"` = full/admin rights  
-- To revoke sharing, remove the resource from your configuration.
+- Exactly one of `group_name` or `username` must be set.
+- Use `permission` to grant `"read"`, `"update"`, or `"owner"` access.
+- Remove the resource from your configuration to revoke the grant.
+- Use `passbolt_password_permission` to manage access to existing passwords inside the folder.
 
 You can use `data.passbolt_user` + `passbolt_group` to create dynamic sharing logic:
 

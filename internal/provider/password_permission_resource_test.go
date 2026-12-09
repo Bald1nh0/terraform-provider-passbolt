@@ -72,7 +72,7 @@ func TestAccPasswordPermissionResource_user(t *testing.T) {
 	privateKey := os.Getenv("PASSBOLT_PRIVATE_KEY")
 	passphrase := os.Getenv("PASSBOLT_PASSPHRASE")
 	username := os.Getenv("PASSBOLT_TEST_USER_EMAIL")
-	userID := testAccPasswordPermissionUserID(t, baseURL, privateKey, passphrase, username)
+	userID := testAccPermissionUserID(t, baseURL, privateKey, passphrase, username)
 	suffix := testAccSuffix()
 	passwordName := testAccName("acc-password-permission-user", suffix)
 	configRead := testPasswordUserPermissionConfig(baseURL, privateKey, passphrase, passwordName, username, "read")
@@ -591,7 +591,7 @@ func deletePassboltResource(baseURL, privateKey, passphrase, resourceID string) 
 	return client.DeleteResource(ctx, resourceID)
 }
 
-func testAccPasswordPermissionUserID(t *testing.T, baseURL, privateKey, passphrase, username string) string {
+func testAccPermissionUserID(t *testing.T, baseURL, privateKey, passphrase, username string) string {
 	t.Helper()
 
 	currentUserID := testAccCurrentUserID(t, baseURL, privateKey, passphrase)
@@ -611,7 +611,7 @@ func testAccPasswordPermissionUserID(t *testing.T, baseURL, privateKey, passphra
 		FilterSearch: username,
 	})
 	if err != nil {
-		t.Fatalf("failed to look up password permission test user %q: %v", username, err)
+		t.Fatalf("failed to look up permission test user %q: %v", username, err)
 	}
 
 	for _, user := range users {

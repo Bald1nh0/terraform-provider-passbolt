@@ -301,7 +301,7 @@ func resolveFolderID(
 	}
 
 	value := folder.ValueString()
-	folders, err := getPassboltFolders(ctx, client, nil)
+	folders, err := getPassboltFolders(ctx, client)
 	if err != nil {
 		diags.AddError("Cannot get folders", err.Error())
 

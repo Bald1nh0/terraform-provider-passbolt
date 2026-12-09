@@ -199,7 +199,7 @@ func (r *folderResource) Read(ctx context.Context, req resource.ReadRequest, res
 		return
 	}
 
-	folders, err := getPassboltFolders(ctx, r.client, nil)
+	folders, err := getPassboltFolders(ctx, r.client)
 	if err != nil {
 		resp.Diagnostics.AddError("Cannot get folders", err.Error())
 
