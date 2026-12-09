@@ -206,7 +206,11 @@ func (r *folderPermissionResource) Read(ctx context.Context, req resource.ReadRe
 
 	target, err := r.resolveTarget(ctx, state, true)
 	if err != nil {
-		resp.Diagnostics.AddError("Cannot resolve folder permission target", err.Error())
+		if isPassboltUserNotFound(err) {
+			resp.State.RemoveResource(ctx)
+		} else {
+			resp.Diagnostics.AddError("Cannot resolve folder permission target", err.Error())
+		}
 
 		return
 	}
@@ -266,7 +270,9 @@ func (r *folderPermissionResource) Delete(
 
 	target, err := r.resolveTarget(ctx, state, true)
 	if err != nil {
-		resp.Diagnostics.AddError("Cannot resolve folder permission target", err.Error())
+		if !isPassboltUserNotFound(err) {
+			resp.Diagnostics.AddError("Cannot resolve folder permission target", err.Error())
+		}
 
 		return
 	}

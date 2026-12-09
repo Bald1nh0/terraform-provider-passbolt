@@ -69,7 +69,11 @@ func TestFolderPermissionUserLifecycle(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
-	r := &folderPermissionResource{client: newFolderPermissionTestClient(t)}
+	testAPI := &folderPermissionTestAPI{
+		t:     t,
+		users: []api.User{{ID: folderPermissionTestUserID, Username: folderPermissionTestUsername, Active: true}},
+	}
+	r := &folderPermissionResource{client: testAPI.client()}
 	state := newFolderPermissionTestState(t, r)
 	model := folderPermissionModel{
 		FolderID:   types.StringValue(folderPermissionTestFolderID),
@@ -120,6 +124,58 @@ func TestFolderPermissionUserLifecycle(t *testing.T) {
 	}
 }
 
+func TestFolderPermissionUnavailableUser(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name             string
+		users            []api.User
+		userLookupStatus int
+		wantError        bool
+	}{
+		{
+			name:  "deleted user",
+			users: []api.User{{ID: folderPermissionTestUserID, Username: folderPermissionTestUsername, Deleted: true}},
+		},
+		{name: "missing user", users: []api.User{}},
+		{name: "user lookup failed", userLookupStatus: http.StatusServiceUnavailable, wantError: true},
+		{name: "user endpoint not found", userLookupStatus: http.StatusNotFound, wantError: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := t.Context()
+			testAPI := &folderPermissionTestAPI{t: t, users: tc.users, userLookupStatus: tc.userLookupStatus}
+			r := &folderPermissionResource{client: testAPI.client()}
+			state := newFolderPermissionTestState(t, r)
+			model := folderPermissionModel{
+				ID:         types.StringValue("user:" + folderPermissionTestFolderID + ":" + folderPermissionTestUsername),
+				FolderID:   types.StringValue(folderPermissionTestFolderID),
+				Username:   types.StringValue(folderPermissionTestUsername),
+				Permission: types.StringValue("read"),
+			}
+			if diags := state.Set(ctx, &model); diags.HasError() {
+				t.Fatalf("setting prior grant state: %v", diags)
+			}
+
+			read := resource.ReadResponse{State: state}
+			r.Read(ctx, resource.ReadRequest{State: state}, &read)
+			if read.Diagnostics.HasError() != tc.wantError {
+				t.Errorf("unexpected read diagnostics: %v", read.Diagnostics)
+			}
+			if removed, wantRemoved := read.State.Raw.IsNull(), !tc.wantError; removed != wantRemoved {
+				t.Errorf("unexpected refreshed grant state: %v", read.State.Raw)
+			}
+
+			revoke := resource.DeleteResponse{State: state}
+			r.Delete(ctx, resource.DeleteRequest{State: state}, &revoke)
+			if revoke.Diagnostics.HasError() != tc.wantError {
+				t.Errorf("unexpected delete diagnostics: %v", revoke.Diagnostics)
+			}
+		})
+	}
+}
+
 func newFolderPermissionTestState(t *testing.T, r *folderPermissionResource) tfsdk.State {
 	t.Helper()
 
@@ -146,24 +202,15 @@ func checkFolderPermissionTestState(t *testing.T, state tfsdk.State, permission 
 	}
 }
 
-func newFolderPermissionTestClient(t *testing.T) *tools.PassboltClient {
-	t.Helper()
-
-	httpClient := &http.Client{Transport: &folderPermissionTestAPI{t: t}}
-	client, err := api.NewClient(httpClient, "", "https://passbolt.test", "", "")
-	if err != nil {
-		t.Fatalf("creating test client: %v", err)
-	}
-
-	return &tools.PassboltClient{Client: client}
-}
-
 type folderPermissionTestAPI struct {
-	t         *testing.T
-	userGrant *api.Permission
+	t                *testing.T
+	users            []api.User
+	userLookupStatus int
+	userGrant        *api.Permission
 }
 
 func (s *folderPermissionTestAPI) RoundTrip(req *http.Request) (*http.Response, error) {
+	header := api.APIHeader{Status: "success", Code: http.StatusOK}
 	var response any
 
 	switch req.Method + " " + req.URL.Path {
@@ -171,7 +218,10 @@ func (s *folderPermissionTestAPI) RoundTrip(req *http.Request) (*http.Response, 
 		if req.URL.Query().Get("filter[search]") != folderPermissionTestUsername {
 			s.t.Fatalf("unexpected user lookup: %s", req.URL.RawQuery)
 		}
-		response = []api.User{{ID: folderPermissionTestUserID, Username: folderPermissionTestUsername, Active: true}}
+		if s.userLookupStatus != 0 {
+			header = api.APIHeader{Status: "error", Code: s.userLookupStatus, Message: "Could not list users"}
+		}
+		response = s.users
 	case "GET /folders/" + folderPermissionTestFolderID + ".json":
 		if req.URL.Query().Get("contain[permissions]") != "true" {
 			s.t.Fatalf("missing folder permission query: %s", req.URL.RawQuery)
@@ -184,14 +234,26 @@ func (s *folderPermissionTestAPI) RoundTrip(req *http.Request) (*http.Response, 
 	}
 
 	body, err := json.Marshal(map[string]any{
-		"header": api.APIHeader{Status: "success", Code: http.StatusOK},
+		"header": header,
 		"body":   response,
 	})
 	if err != nil {
 		return nil, err
 	}
 
-	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(body)), Request: req}, nil
+	return &http.Response{StatusCode: header.Code, Body: io.NopCloser(bytes.NewReader(body)), Request: req}, nil
+}
+
+func (s *folderPermissionTestAPI) client() *tools.PassboltClient {
+	s.t.Helper()
+
+	httpClient := &http.Client{Transport: s}
+	client, err := api.NewClient(httpClient, "", "https://passbolt.test", "", "")
+	if err != nil {
+		s.t.Fatalf("creating test client: %v", err)
+	}
+
+	return &tools.PassboltClient{Client: client}
 }
 
 func (s *folderPermissionTestAPI) folder() api.Folder {
