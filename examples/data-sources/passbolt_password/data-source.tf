@@ -1,9 +1,13 @@
 data "passbolt_password" "by_id" {
-  id = "1234-5678-90ab-cdef-1234-5678-90ab-cdef"
+  id = "12345678-90ab-4cde-8fab-1234567890ab"
 }
 
 output "passbolt_password_username" {
   value = data.passbolt_password.by_id.username
+}
+
+output "passbolt_password_metadata_type" {
+  value = data.passbolt_password.by_id.metadata_type_actual
 }
 
 output "passbolt_password_value" {

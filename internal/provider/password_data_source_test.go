@@ -11,6 +11,8 @@ import (
 func TestAccPasswordDataSource_basic(t *testing.T) {
 	t.Parallel()
 
+	const dataAddress = "data.passbolt_password.by_id"
+
 	requireAcceptanceEnv(t, "PASSBOLT_BASE_URL", "PASSBOLT_PRIVATE_KEY", "PASSBOLT_PASSPHRASE")
 
 	baseURL := os.Getenv("PASSBOLT_BASE_URL")
@@ -43,8 +45,13 @@ data "passbolt_password" "by_id" {
 }
 `, baseURL, privateKey, passphrase, resourceName),
 				Check: resource.ComposeTestCheckFunc(
-					resource.TestCheckResourceAttr("data.passbolt_password.by_id", "name", resourceName),
-					resource.TestCheckResourceAttr("data.passbolt_password.by_id", "username", "ds-user"),
+					resource.TestCheckResourceAttr(dataAddress, "name", resourceName),
+					resource.TestCheckResourceAttr(dataAddress, "username", "ds-user"),
+					resource.TestCheckResourceAttr(dataAddress, "uri", "https://ds.example.com"),
+					resource.TestCheckResourceAttr(dataAddress, "password", "ds-secret"),
+					resource.TestCheckResourceAttrPair(
+						dataAddress, "metadata_type_actual", "passbolt_password.example", "metadata_type_actual",
+					),
 				),
 			},
 		},

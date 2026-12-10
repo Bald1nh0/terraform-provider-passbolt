@@ -395,7 +395,7 @@ output "all_folder_paths" {
 
 ## Data Source: passbolt_password
 
-Fetch a Passbolt secret by UUID and expose its metadata and sensitive password value.
+Fetch a Passbolt secret by UUID and expose its metadata and sensitive password value. Use `metadata_type_actual` to read its current format (`v4` or `v5`).
 
 ```hcl
 data "passbolt_password" "db_admin" {
@@ -404,6 +404,10 @@ data "passbolt_password" "db_admin" {
 
 output "db_admin_username" {
   value = data.passbolt_password.db_admin.username
+}
+
+output "db_admin_metadata_type" {
+  value = data.passbolt_password.db_admin.metadata_type_actual
 }
 
 output "db_admin_password" {

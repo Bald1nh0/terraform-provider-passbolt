@@ -14,11 +14,15 @@ Fetch a password/secret from Passbolt by its ID. Useful for lookups in cross-tea
 
 ```terraform
 data "passbolt_password" "by_id" {
-  id = "1234-5678-90ab-cdef-1234-5678-90ab-cdef"
+  id = "12345678-90ab-4cde-8fab-1234567890ab"
 }
 
 output "passbolt_password_username" {
   value = data.passbolt_password.by_id.username
+}
+
+output "passbolt_password_metadata_type" {
+  value = data.passbolt_password.by_id.metadata_type_actual
 }
 
 output "passbolt_password_value" {
@@ -47,6 +51,7 @@ output "passbolt_password_value" {
 
 - `description` (String) Description field for the secret.
 - `folder_parent_id` (String) Parent folder's UUID containing this password/secret.
+- `metadata_type_actual` (String) Actual remote metadata format for this password, either `v4` or `v5`.
 - `name` (String) Name of the password/secret in Passbolt.
 - `password` (String, Sensitive) The **actual secret value**. Sensitive values are masked in CLI output, but Terraform will still persist the decrypted value in state.
 - `uri` (String) URI where the password is used, e.g., a service address.
