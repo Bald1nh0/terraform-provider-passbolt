@@ -5,7 +5,7 @@ ARCH=amd64
 PLUGIN_NAMESPACE=bald1nh0
 PLUGIN_PATH=~/.terraform.d/plugins/$(PLUGIN_NAMESPACE)/passbolt/$(VERSION)/$(OS)_$(ARCH)
 GO_BIN=$(shell go env GOPATH)/bin
-GOLANGCI_LINT_VERSION=v2.11.4
+GOLANGCI_LINT_VERSION=v2.16.0
 GOLANGCI_LINT=$(GO_BIN)/golangci-lint
 
 .PHONY: all build install lint test docs docs-validate generate setup clean release

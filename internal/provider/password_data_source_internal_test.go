@@ -140,7 +140,7 @@ func newPasswordLookupTestClient(t *testing.T, format string, requests map[strin
 	if err != nil {
 		t.Fatalf("encoding fixture metadata: %v", err)
 	}
-	entry.Metadata, err = client.EncryptMetadata(key, string(metadata))
+	entry.Metadata, err = client.EncryptMetadataWithKeyType(key, entry.MetadataKeyType, string(metadata))
 	if err != nil {
 		t.Fatalf("encrypting fixture metadata: %v", err)
 	}

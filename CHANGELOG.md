@@ -1,18 +1,35 @@
 # Changelog
 
-## 2026-12-10
+## v1.14.1 — 2026-12-10
+
+### Changed
+
+- Updated the Passbolt Go SDK to `v0.8.4`, which uses bundled resource schemas and fixes group, user, and MFA handling.
+- Updated shared v5 metadata signing. Password listings keep entries with resource types outside the SDK schema bundle and report unresolvable names as null.
+- Updated the Go build toolchain to `1.27.5` and golangci-lint to `v2.16.0`. CI and release builds read the Go version from `go.mod`.
+
+### Security
+
+- Updated gRPC to `v1.83.2`, `golang.org/x/net` to `v0.64.0`, and `golang.org/x/crypto` to `v0.60.0` to resolve the vulnerability findings reported by Trivy.
+
+## v1.14.0 — 2026-12-10
 
 ### ✨ Added
 
 - Exposed the current metadata format (`v4` or `v5`) as `metadata_type_actual` on `data.passbolt_password`.
 
-## 2026-12-09
+## v1.13.0 — 2026-12-09
+
+### ✨ Added
+
+- Added `passbolt_passwords` to list accessible entry IDs, names, and parent folder IDs with an optional folder filter.
+
+## v1.12.0 — 2026-12-09
 
 ### ✨ Added
 
 - Added direct user grants to `passbolt_folder_permission` via `username` and import support via `user:folder_id:username`.
 - Folder grants to users deleted outside Terraform are removed from state on refresh.
-- Added `passbolt_passwords` to list accessible entry IDs, names, and parent folder IDs with an optional folder filter.
 
 ## v1.11.0 — 2026-06-30
 

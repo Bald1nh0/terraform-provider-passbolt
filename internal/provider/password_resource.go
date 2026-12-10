@@ -801,7 +801,7 @@ func buildPasswordMetadataUpgradeRequest(
 	uri string,
 	description string,
 ) (metadataUpgradeRequest, error) {
-	metadataKeyID, metadataKeyType, publicMetadataKey, err := client.Client.GetMetadataKey(ctx, false)
+	metadataKeyID, metadataKeyType, metadataKey, err := client.Client.GetMetadataKey(ctx, false)
 	if err != nil {
 		return metadataUpgradeRequest{}, fmt.Errorf("get metadata key: %w", err)
 	}
@@ -813,7 +813,9 @@ func buildPasswordMetadataUpgradeRequest(
 		return metadataUpgradeRequest{}, fmt.Errorf("marshal resource metadata: %w", err)
 	}
 
-	encryptedMetadata, err := client.Client.EncryptMetadata(publicMetadataKey, string(encodedMetadata))
+	encryptedMetadata, err := client.Client.EncryptMetadataWithKeyType(
+		metadataKey, metadataKeyType, string(encodedMetadata),
+	)
 	if err != nil {
 		return metadataUpgradeRequest{}, err
 	}

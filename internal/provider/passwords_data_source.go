@@ -99,8 +99,9 @@ func (d *passwordsDataSource) Schema(_ context.Context, _ datasource.SchemaReque
 							Description: "UUID of the Passbolt resource.",
 						},
 						"name": schema.StringAttribute{
-							Computed:    true,
-							Description: "Resource name. Null when the encrypted metadata key is unavailable.",
+							Computed: true,
+							Description: "Resource name. Null when the encrypted metadata key is unavailable " +
+								"or the resource type is unsupported by the SDK.",
 						},
 						"folder_parent_id": schema.StringAttribute{
 							Computed:    true,
@@ -161,6 +162,9 @@ func (d *passwordsDataSource) readEntries(
 		case errors.Is(err, api.ErrMetadataKeyNotFound), errors.Is(err, api.ErrNoMetadataPrivateKey):
 			diagnostics.AddWarning("Passbolt resource name unavailable",
 				fmt.Sprintf("Metadata key unavailable for resource %s. The name is null.", item.ID))
+		case errors.Is(err, helper.ErrUnsupportedResourceType):
+			diagnostics.AddWarning("Passbolt resource name unavailable",
+				fmt.Sprintf("Resource %s uses a resource type unsupported by the SDK. The name is null.", item.ID))
 		case err != nil:
 			diagnostics.AddError("Cannot read Passbolt resource name", fmt.Sprintf("Resource %s: %s", item.ID, err))
 

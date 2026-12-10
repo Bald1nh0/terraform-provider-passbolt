@@ -12,8 +12,10 @@ linters:
     - unparam
     - unused
     - ineffassign
+    - gomodguard_v2
   
   disable:
+    - gomodguard
     - wsl
     - godot
     - mnd

@@ -51,4 +51,4 @@ Read-Only:
 
 - `folder_parent_id` (String) UUID of the parent folder, or an empty string for a resource at the root.
 - `id` (String) UUID of the Passbolt resource.
-- `name` (String) Resource name. Null when the encrypted metadata key is unavailable.
+- `name` (String) Resource name. Null when the encrypted metadata key is unavailable or the resource type is unsupported by the SDK.

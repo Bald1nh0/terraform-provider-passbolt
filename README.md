@@ -78,7 +78,7 @@ provider "passbolt" {
 
 - Terraform 0.13+ (tested with 1.3+)
 - Terraform 1.11+ to use `passbolt_password.password_wo`
-- Go 1.26.2+ (for building the provider)
+- Go 1.27.5+ (for building the provider)
 - Passbolt server 3.0+ (self-hosted, tested on CE/PRO)
 
 ## Local development install
@@ -428,7 +428,7 @@ output "passbolt_entry_ids" {
 }
 ```
 
-The data source reads v4 names and decrypts v5 names using the authenticated user's metadata keys. When a key is unavailable, the entry's name is `null` and Terraform reports a warning. Pass a listed ID to `data.passbolt_password` to retrieve an individual secret value.
+The data source reads v4 names and decrypts v5 names using the authenticated user's metadata keys. When a key is unavailable or the SDK lacks a schema for the resource type, Terraform keeps the entry, sets its name to `null`, and reports a warning. Pass a listed ID to `data.passbolt_password` to retrieve an individual secret value.
 
 ## Development
 
