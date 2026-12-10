@@ -81,6 +81,8 @@ func TestPasswordsDataSourceListsEntries(t *testing.T) {
 func TestPasswordsDataSourceV5Metadata(t *testing.T) {
 	t.Parallel()
 
+	const unsupportedTypeID = "bbbbbbbb-2222-4444-8888-aaaaaaaacccc"
+
 	privateKey := passwordsTestPrivateKey(t)
 	armoredKey, err := privateKey.Armor()
 	if err != nil {
@@ -97,7 +99,10 @@ func TestPasswordsDataSourceV5Metadata(t *testing.T) {
 		case "/resource-types.json":
 			resourceTypeLookups++
 
-			return http.StatusOK, []api.ResourceType{passwordsTestResourceType()}
+			return http.StatusOK, []api.ResourceType{
+				passwordsTestResourceType(),
+				{ID: unsupportedTypeID, Slug: "fixture-unbundled-type"},
+			}
 		case "/metadata/keys.json":
 			return http.StatusOK, []api.MetadataKey{sharedMetadataKey}
 		default:
@@ -109,21 +114,24 @@ func TestPasswordsDataSourceV5Metadata(t *testing.T) {
 
 	sharedKey := passwordsTestPrivateKey(t)
 	sharedMetadataKey = passwordsTestSharedMetadataKey(t, client, sharedKey)
-	shared := encryptedPasswordFixture(t, client, sharedKey, "b", "V5 shared entry")
+	shared := encryptedPasswordFixture(t, client, sharedKey, api.MetadataKeyTypeSharedKey, "b", "V5 shared entry")
 	shared.MetadataKeyID = sharedMetadataKey.ID
-	shared.MetadataKeyType = api.MetadataKeyTypeSharedKey
+	unsupported := encryptedPasswordFixture(t, client, privateKey, api.MetadataKeyTypeUserKey, "c", "Unbundled entry")
+	unsupported.ResourceTypeID = unsupportedTypeID
 	resources = []api.Resource{
 		shared,
-		encryptedPasswordFixture(t, client, privateKey, "a", "V5 entry"),
+		unsupported,
+		encryptedPasswordFixture(t, client, privateKey, api.MetadataKeyTypeUserKey, "a", "V5 entry"),
 	}
 
 	resp := readPasswordsTestData(t, client, types.StringNull())
 	assertListedPasswords(t, resp, []passwordListEntry{
 		listedPassword("a", "V5 entry", passwordsTestFolderID),
 		listedPassword("b", "V5 shared entry", passwordsTestFolderID),
+		{ID: types.StringValue("c"), Name: types.StringNull(), FolderParentID: types.StringValue(passwordsTestFolderID)},
 	})
-	if resourceTypeLookups != 1 {
-		t.Fatalf("expected one resource type lookup, got %d", resourceTypeLookups)
+	if resourceTypeLookups != 1 || resp.Diagnostics.WarningsCount() != 1 {
+		t.Fatalf("expected one type lookup and one warning, got %d lookups and %v", resourceTypeLookups, resp.Diagnostics)
 	}
 
 	resources[0].Metadata = "invalid encrypted metadata"
@@ -168,14 +176,16 @@ func passwordsTestSharedMetadataKey(t *testing.T, client *api.Client, key *crypt
 	}
 }
 
-func encryptedPasswordFixture(t *testing.T, client *api.Client, key *crypto.Key, id, name string) api.Resource {
+func encryptedPasswordFixture(
+	t *testing.T, client *api.Client, key *crypto.Key, keyType api.MetadataKeyType, id, name string,
+) api.Resource {
 	t.Helper()
 
 	payload, err := json.Marshal(map[string]string{"name": name})
 	if err != nil {
 		t.Fatalf("encoding fixture metadata: %v", err)
 	}
-	encrypted, err := client.EncryptMetadata(key, string(payload))
+	encrypted, err := client.EncryptMetadataWithKeyType(key, keyType, string(payload))
 	if err != nil {
 		t.Fatalf("encrypting fixture metadata: %v", err)
 	}
@@ -184,7 +194,7 @@ func encryptedPasswordFixture(t *testing.T, client *api.Client, key *crypto.Key,
 		ID:              id,
 		FolderParentID:  passwordsTestFolderID,
 		Metadata:        encrypted,
-		MetadataKeyType: api.MetadataKeyTypeUserKey,
+		MetadataKeyType: keyType,
 		ResourceTypeID:  passwordsTestTypeID,
 	}
 }

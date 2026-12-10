@@ -425,7 +425,7 @@ func encryptFolderMetadataPayload(
 	metadata passboltFolderMetadata,
 	usePersonalKey bool,
 ) (string, api.MetadataKeyType, string, error) {
-	metadataKeyID, metadataKeyType, publicMetadataKey, err := client.GetMetadataKey(ctx, usePersonalKey)
+	metadataKeyID, metadataKeyType, metadataKey, err := client.GetMetadataKey(ctx, usePersonalKey)
 	if err != nil {
 		return "", "", "", fmt.Errorf("get metadata key: %w", err)
 	}
@@ -435,7 +435,7 @@ func encryptFolderMetadataPayload(
 		return "", "", "", fmt.Errorf("marshal folder metadata: %w", err)
 	}
 
-	encryptedMetadata, err := client.EncryptMetadata(publicMetadataKey, string(encodedMetadata))
+	encryptedMetadata, err := client.EncryptMetadataWithKeyType(metadataKey, metadataKeyType, string(encodedMetadata))
 	if err != nil {
 		return "", "", "", err
 	}
