@@ -28,13 +28,14 @@ type passwordDataSource struct {
 }
 
 type passwordDataSourceModel struct {
-	ID             types.String `tfsdk:"id"`
-	Name           types.String `tfsdk:"name"`
-	Description    types.String `tfsdk:"description"`
-	Username       types.String `tfsdk:"username"`
-	URI            types.String `tfsdk:"uri"`
-	FolderParentID types.String `tfsdk:"folder_parent_id"`
-	Password       types.String `tfsdk:"password"`
+	ID                 types.String `tfsdk:"id"`
+	Name               types.String `tfsdk:"name"`
+	Description        types.String `tfsdk:"description"`
+	Username           types.String `tfsdk:"username"`
+	URI                types.String `tfsdk:"uri"`
+	FolderParentID     types.String `tfsdk:"folder_parent_id"`
+	MetadataTypeActual types.String `tfsdk:"metadata_type_actual"`
+	Password           types.String `tfsdk:"password"`
 }
 
 // Configure adds the provider configured client to the data source.
@@ -103,6 +104,10 @@ func (d *passwordDataSource) Schema(_ context.Context, _ datasource.SchemaReques
 				Computed:    true,
 				Description: "Parent folder's UUID containing this password/secret.",
 			},
+			"metadata_type_actual": schema.StringAttribute{
+				Computed:    true,
+				Description: "Actual remote metadata format for this password, either `v4` or `v5`.",
+			},
 			"password": schema.StringAttribute{
 				Computed:  true,
 				Sensitive: true,
@@ -116,18 +121,31 @@ func (d *passwordDataSource) Schema(_ context.Context, _ datasource.SchemaReques
 // Read refreshes the Terraform state with the latest data.
 func (d *passwordDataSource) Read(ctx context.Context, req datasource.ReadRequest, resp *datasource.ReadResponse) {
 	var data passwordDataSourceModel
-	diag := req.Config.Get(ctx, &data)
-	resp.Diagnostics.Append(diag...)
+	resp.Diagnostics.Append(req.Config.Get(ctx, &data)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
 
-	folderParentID, name, username, uri, password, description, err := helper.GetResource(
-		ctx,
-		d.client.Client,
-		data.ID.ValueString(),
+	errorSummary := "Unable to Read resource " + data.ID.ValueString()
+	entry, resourceType, err := loadPasswordResourceType(ctx, d.client, data.ID.ValueString())
+	if err != nil {
+		resp.Diagnostics.AddError(errorSummary, err.Error())
+
+		return
+	}
+
+	secret, err := d.client.Client.GetSecret(ctx, entry.ID)
+	if err != nil {
+		resp.Diagnostics.AddError(errorSummary, fmt.Sprintf("getting resource secret: %s", err))
+
+		return
+	}
+
+	folderParentID, name, username, uri, password, description, err := helper.GetResourceFromData(
+		d.client.Client, *entry, *secret, *resourceType,
 	)
 	if err != nil {
-		resp.Diagnostics.AddError(
-			"Unable to Read resource "+data.ID.ValueString(), err.Error(),
-		)
+		resp.Diagnostics.AddError(errorSummary, err.Error())
 
 		return
 	}
@@ -137,12 +155,8 @@ func (d *passwordDataSource) Read(ctx context.Context, req datasource.ReadReques
 	data.URI = types.StringValue(uri)
 	data.Username = types.StringValue(username)
 	data.FolderParentID = types.StringValue(folderParentID)
+	data.MetadataTypeActual = types.StringValue(actualMetadataTypeFromEncryptedMetadata(entry.Metadata))
 	data.Password = types.StringValue(password)
 
-	// Set state
-	diags := resp.State.Set(ctx, &data)
-	resp.Diagnostics.Append(diags...)
-	if resp.Diagnostics.HasError() {
-		return
-	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }

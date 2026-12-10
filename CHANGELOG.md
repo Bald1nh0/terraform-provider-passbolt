@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-10
+
+### ✨ Added
+
+- Exposed the current metadata format (`v4` or `v5`) as `metadata_type_actual` on `data.passbolt_password`.
+
 ## 2026-12-09
 
 ### ✨ Added
